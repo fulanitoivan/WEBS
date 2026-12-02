@@ -86,11 +86,10 @@ app.addEventListener('click',ev=>{const el=ev.target.closest('button');if(!el)re
 async function finishEmailLink(){
  const query=new URLSearchParams(location.search),hash=new URLSearchParams(location.hash.slice(1));
  const error=query.get('error_description')||hash.get('error_description');
- const accessToken=hash.get('access_token'),refreshToken=hash.get('refresh_token');
- if(accessToken&&refreshToken){status.textContent='Completando el acceso…';try{await api('auth',{action:'session',access_token:accessToken,refresh_token:refreshToken});history.replaceState(null,'','/aula.html');await route()}catch{history.replaceState(null,'','/aula.html');login();status.textContent='No se pudo completar el acceso con Google. Vuelve a intentarlo.'}return}
+
  const tokenHash=query.get('token_hash'),type=query.get('type');
  if(error){history.replaceState(null,'',location.pathname);login();status.textContent='El enlace no se pudo validar. Vuelve a pedir un correo desde el aula.';return}
- if(tokenHash&&type){status.textContent='Validando tu enlace…';try{await fetch('/api/auth?token_hash='+encodeURIComponent(tokenHash)+'&type='+encodeURIComponent(type),{redirect:'manual'});history.replaceState(null,'','/aula.html');await route()}catch{login();status.textContent='No se pudo validar el enlace. Pide uno nuevo desde el aula.'}return}
- if(hash.has('access_token')&&hash.has('refresh_token')){login();status.textContent='El acceso ha vuelto sin completarse. Comprueba que Google esté habilitado en Supabase y vuelve a intentarlo.'}
+ if(tokenHash&&type){status.textContent='Validando tu enlace…';try{const r=await fetch('/api/auth?token_hash='+encodeURIComponent(tokenHash)+'&type='+encodeURIComponent(type),{redirect:'manual'});if(!r.ok)throw new Error();location.replace('/aula.html')}catch{login();status.textContent='No se pudo validar el enlace. Pide uno nuevo desde el aula.'}return}
+
 }
 addEventListener('hashchange',route);if(location.search||location.hash)finishEmailLink();else route()

@@ -1,31 +1,34 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
 import auth from '../api/auth.js'
 import study from '../api/study.js'
 function response(){return {code:200,headers:{},setHeader(k,v){this.headers[k]=v},status(v){this.code=v;return this},json(v){this.value=v},redirect(c,p){this.code=c;this.location=p}}}
-test('Google OAuth usa el redirect público de la app y no necesita transporte de acceso secreto',async()=>{
+test('Google OAuth crea redirect y verifier PKCE ligado a cookie segura',async()=>{
  Object.assign(process.env,{APP_URL:'https://margen.example',SUPABASE_URL:'https://database.example',SUPABASE_ANON_KEY:'test'})
- const req={method:'POST',headers:{origin:process.env.APP_URL},body:{action:'google'}},res=response()
- await auth(req,res);const target=new URL(res.value.url)
- assert.equal(target.origin,process.env.SUPABASE_URL);assert.equal(target.pathname,'/auth/v1/authorize')
- assert.equal(target.searchParams.get('provider'),'google');assert.equal(target.searchParams.get('redirect_to'),'https://margen.example/aula.html')
+ const req={method:'POST',headers:{origin:process.env.APP_URL},body:{action:'google'}},res=response();await auth(req,res)
+ const target=new URL(res.value.url),cookies=res.headers['Set-Cookie'];const state=cookies[0].match(/m_oauth_state=([^;]+)/)[1],verifier=cookies[1].match(/m_oauth_verifier=([^;]+)/)[1]
+ assert.equal(target.origin,process.env.SUPABASE_URL);assert.equal(target.pathname,'/auth/v1/authorize');assert.equal(target.searchParams.get('provider'),'google')
+ assert.equal(target.searchParams.get('redirect_to'),'https://margen.example/api/auth?callback=google');assert.ok(target.searchParams.get('state'))
+ assert.equal(target.searchParams.get('code_challenge'),createHash('sha256').update(verifier).digest('base64url'));assert.match(cookies[0],/HttpOnly.*Secure.*SameSite=Lax/);assert.ok(state)
+})
+test('Callback OAuth comprueba state, intercambia PKCE y escribe cookies de sesión',async t=>{
+ Object.assign(process.env,{APP_URL:'https://margen.example',SUPABASE_URL:'https://database.example',SUPABASE_ANON_KEY:'test'})
+ let payload;t.mock.method(globalThis,'fetch',async(u,o)=>{payload=JSON.parse(o.body);return Response.json({access_token:'access',refresh_token:'refresh',expires_in:3600})})
+ const req={method:'GET',headers:{cookie:'m_oauth_state=state-ok; m_oauth_verifier=verifier'},query:{callback:'google',code:'oauth-code',state:'state-ok'}},res=response();await auth(req,res)
+ assert.deepEqual(payload,{auth_code:'oauth-code',code_verifier:'verifier'});assert.match(res.headers['Set-Cookie'][0],/m_access=access.*HttpOnly/);assert.equal(res.location,'/aula.html')
+})
+test('OAuth rechaza callbacks sin el state correcto',async()=>{
+ const req={method:'GET',headers:{cookie:'m_oauth_state=expected; m_oauth_verifier=secret'},query:{callback:'google',code:'code',state:'wrong'}},res=response();await auth(req,res);assert.equal(res.code,400)
 })
 test('Registro de correo y perfil conserva su aislamiento y origen comprobado',async t=>{
  Object.assign(process.env,{APP_URL:'https://margen.example',SUPABASE_URL:'https://database.example',SUPABASE_ANON_KEY:'test',SUPABASE_SERVICE_ROLE_KEY:'server-test'})
- const calls=[]
- t.mock.method(globalThis,'fetch',async(u,o)=>{
- calls.push([String(u),o]);const path=new URL(u).pathname
- const data=path.endsWith('/user')?{id:'00000000-0000-4000-8000-000000000001'}:path.endsWith('/profiles')?[]:{}
- return Response.json(data)
- })
- const req={method:'POST',headers:{origin:process.env.APP_URL},body:{action:'send',email:'estudiante@example.org'}},res=response()
- await auth(req,res);assert.equal(JSON.parse(calls.at(-1)[1].body).create_user,true)
- req.headers.cookie='m_access=access';req.body={action:'profile',data:{subjects:['Historia']},id:'otra-persona'}
- await study(req,res);const saved=JSON.parse(calls.at(-1)[1].body);assert.match(saved.id,/0001$/);assert.deepEqual(saved.data.subjects,['Historia'])
+ const calls=[];t.mock.method(globalThis,'fetch',async(u,o)=>{calls.push([String(u),o]);const path=new URL(u).pathname;const data=path.endsWith('/user')?{id:'00000000-0000-4000-8000-000000000001'}:path.endsWith('/profiles')?[]:{};return Response.json(data)})
+ const req={method:'POST',headers:{origin:process.env.APP_URL},body:{action:'send',email:'estudiante@example.org'}},res=response();await auth(req,res);assert.equal(JSON.parse(calls.at(-1)[1].body).create_user,true)
+ req.headers.cookie='m_access=access';req.body={action:'profile',data:{subjects:['Historia']},id:'otra-persona'};await study(req,res);const saved=JSON.parse(calls.at(-1)[1].body);assert.match(saved.id,/0001$/);assert.deepEqual(saved.data.subjects,['Historia'])
  req.headers.origin='https://externo.example';const count=calls.length;await study(req,res);assert.equal(res.code,403);assert.equal(calls.length,count)
 })
 test('Un callback de confirmación por enlace se cambia a cookie HttpOnly',async t=>{
  t.mock.method(globalThis,'fetch',async()=>Response.json({access_token:'signed-access',refresh_token:'signed-refresh',expires_in:3600}))
- const req={method:'GET',headers:{origin:'https://margen.example'},query:{token_hash:'hashed-token',type:'signup'}},res=response()
- await auth(req,res);assert.match(res.headers['Set-Cookie'][0],/HttpOnly/);assert.equal(res.location,'/aula.html')
+ const req={method:'GET',headers:{origin:'https://margen.example'},query:{token_hash:'hashed-token',type:'signup'}},res=response();await auth(req,res);assert.match(res.headers['Set-Cookie'][0],/HttpOnly/);assert.equal(res.location,'/aula.html')
 })
