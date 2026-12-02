@@ -1,0 +1,1 @@
+{"name":"margen-pau","version":"1.0.0","private":true,"type":"module","scripts":{"test":"node --test","build":"node build.js","dev":"npm run build && node --env-file-if-exists=.env.local dev.js"},"dependencies":{"dompurify":"^3.3.0","esbuild":"^0.25.12","katex":"^0.19.1","marked":"^16.4.0"},"engines":{"node":">=22"},"devDependencies":{"@electric-sql/pglite":"^0.6.1"}}

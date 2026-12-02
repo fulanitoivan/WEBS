@@ -1,0 +1,19 @@
+# Configurar Margen Plus
+
+Empieza en el entorno de pruebas de Stripe. Para activar cobros, la persona responsable del servicio debe disponer de una cuenta de Stripe habilitada para ello.
+
+1. En el catálogo de Stripe, crea el producto Margen Plus con precio fijo mensual y una unidad. Fija el importe final y la moneda. La integración admite EUR, USD, GBP, CHF, CAD y MXN. Copia el identificador de precio con prefijo `price_`.
+2. Activa el portal del cliente. Habilita actualizar el método de pago y cancelar al finalizar el periodo. Configura los avisos de facturas y pagos fallidos. El checkout alojado por Stripe recoge los datos de pago.
+3. En Workbench, registra un destino de eventos de tu cuenta para la URL HTTPS de producción seguida de `/api/webhook`. Selecciona eventos completos de tipo snapshot. Añade `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused`, `customer.subscription.resumed`, `invoice.paid` e `invoice.payment_failed`.
+4. Configura en Vercel `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID` y `APP_URL`. Usa las claves del mismo entorno que el precio y el destino. `APP_URL` es el origen HTTPS canónico. Para probar en local con Stripe CLI, utiliza el secreto que imprime `stripe listen --forward-to localhost:3000/api/webhook`. Redepliega tras cambiar variables.
+5. Ejecuta `schema.sql` y a continuación `billing-extra.sql` en la base de datos. El segundo script añade la versión de sincronización para descartar actualizaciones antiguas concurrentes.
+6. Crea una cuenta de prueba, comprueba el importe mostrado y completa Checkout en modo de prueba. Confirma la entrega del webhook con HTTP 204 y la activación del plan en Ajustes. Programa una cancelación desde el portal y verifica que se mantiene el acceso hasta el fin del periodo. Con un reloj de prueba de Stripe puedes avanzar hasta la renovación y ensayar el impago y la baja. Comprueba los eventos del destino y el nuevo límite antes de habilitar pagos reales.
+7. Para activar cobros cambia al entorno real y repite la configuración de precio, portal, webhook y secretos. Mantén las credenciales de pruebas en Preview. Los datos de prueba y producción deben tener bases de datos separadas.
+
+El precio se consulta directamente a Stripe y se conserva hasta un minuto por instancia. Checkout exige una sesión de Margen e ignora cualquier importe o identidad de cliente enviados por el navegador. La compra se renueva cada mes. Si el estudiante es menor, debe revisar con su madre, padre o tutor el importe recurrente y quién autoriza y paga la suscripción.
+
+El servidor concede 50 consultas diarias cuando la suscripción aparece como activa o en periodo de prueba. Una cancelación al cierre conserva el acceso mientras Stripe mantiene el estado activo. Un impago con estado `past_due` devuelve el límite a 5 y se puede actualizar la tarjeta desde el portal. Cada evento firmado desencadena una lectura del estado vigente de Stripe, incluso cuando los eventos llegan repetidos o fuera de orden. Stripe reintenta entregas fallidas. El registro `billing_webhook_sync_failed` indica cuándo revisar las entregas. Al eliminar la cuenta, la aplicación borra primero el cliente en Stripe, lo que cancela sus suscripciones inmediatamente. Stripe puede conservar el historial contable.
+
+Las pruebas automatizadas usan datos sintéticos y comprueban firmas, identificación del cliente, estados y moneda. La validación externa requiere una cuenta de pruebas, un destino de webhook accesible y una base configurada.
+
+Documentación de referencia: [Checkout](https://docs.stripe.com/api/checkout/sessions/create), [ciclo de suscripciones](https://docs.stripe.com/billing/subscriptions/webhooks), [portal del cliente](https://docs.stripe.com/api/customer_portal/sessions/create) y [eliminación de clientes](https://docs.stripe.com/api/customers/delete).
