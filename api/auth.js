@@ -1,4 +1,4 @@
-import {createHash,randomBytes} from 'node:crypto'
+
 import {sb,fail,user,origin,cookies,problem,method} from '../lib/server.js'
 import {deleteBilling} from '../lib/stripe.js'
 function session(res,tokens={}){
@@ -15,30 +15,23 @@ export default async function handler(req,res){
     method(req,['GET','POST']); origin(req)
     const auth=(path,body)=>sb('/auth/v1/'+path,{method:'POST',body},process.env.SUPABASE_ANON_KEY)
     if(req.method==='GET'){
-      if(req.query?.callback==='google'){
-        const code=req.query?.code,verifier=cookies(req).m_oauth_verifier
-        if(typeof code!=='string'||code.length>2048||!verifier)throw problem(400,'No se pudo validar el retorno de Google. Vuelve a intentarlo desde el aula.')
-        try{session(res,await auth('token?grant_type=pkce',{auth_code:code,code_verifier:verifier}))}catch(e){throw verifyFailure(e)}
-        const flags='; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax'
-        res.setHeader('Set-Cookie',[...res.headers['Set-Cookie'],'m_oauth_verifier='+flags])
-        return res.redirect(303,'/aula.html')
-      }
       const token_hash=req.query?.token_hash,type=req.query?.type
       if(typeof token_hash!=='string'||token_hash.length>512||!['signup','email','magiclink'].includes(type))throw problem(400,'El enlace está incompleto. Vuelve a intentarlo desde la página de acceso.')
       try{session(res,await auth('verify',{token_hash,type}))}catch(e){throw verifyFailure(e)}
       return res.redirect(303,'/aula.html')
     }
-    const {action,email}=req.body||{}
+    const {action,email,access_token,refresh_token,expires_in}=req.body||{}
     if(action==='google'){
       if(!process.env.SUPABASE_URL||!process.env.APP_URL)throw problem(503,'Falta configurar SUPABASE_URL o APP_URL en Vercel.')
-      const verifier=randomBytes(32).toString('base64url')
-      const challenge=createHash('sha256').update(verifier).digest('base64url')
-      const cookies=['m_oauth_verifier='+verifier+'; Max-Age=600; Path=/; HttpOnly; Secure; SameSite=Lax']
       const target=new URL('/auth/v1/authorize',process.env.SUPABASE_URL)
-      target.searchParams.set('provider','google');target.searchParams.set('redirect_to',new URL('/api/auth?callback=google',process.env.APP_URL).href)
-      target.searchParams.set('code_challenge',challenge);target.searchParams.set('code_challenge_method','s256')
-      res.setHeader('Set-Cookie',cookies)
+      target.searchParams.set('provider','google');target.searchParams.set('redirect_to',new URL('/aula.html',process.env.APP_URL).href)
       return res.json({url:target.href})
+    }
+    if(action==='session'){
+      if(typeof access_token!=='string'||access_token.length>4096||typeof refresh_token!=='string'||refresh_token.length>4096)throw problem(400,'La respuesta de Google no es válida.')
+      if(!process.env.SUPABASE_ANON_KEY)throw problem(503,'Falta configurar SUPABASE_ANON_KEY en Vercel.')
+      try{await sb('/auth/v1/user',{},process.env.SUPABASE_ANON_KEY,access_token)}catch(e){if(e.status===401||e.status===503)throw problem(401,'La sesión de Google ha caducado. Vuelve a intentarlo.');throw e}
+      session(res,{access_token,refresh_token,expires_in:Number.isInteger(expires_in)?Math.min(expires_in,3600):3600})
     }
     if(action==='logout'){const t=cookies(req).m_access;if(t)await sb('/auth/v1/logout?scope=local',{method:'POST'},process.env.SUPABASE_ANON_KEY,t);session(res)}
     else if(action==='delete'){const u=await user(req);await deleteBilling(u.id);await sb('/auth/v1/admin/users/'+u.id,{method:'DELETE'});session(res)}
