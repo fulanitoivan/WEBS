@@ -7,19 +7,19 @@ function response(){return {code:200,headers:{},setHeader(k,v){this.headers[k]=v
 test('Google OAuth crea redirect y verifier PKCE ligado a cookie segura',async()=>{
  Object.assign(process.env,{APP_URL:'https://margen.example',SUPABASE_URL:'https://database.example',SUPABASE_ANON_KEY:'test'})
  const req={method:'POST',headers:{origin:process.env.APP_URL},body:{action:'google'}},res=response();await auth(req,res)
- const target=new URL(res.value.url),cookies=res.headers['Set-Cookie'];const state=cookies[0].match(/m_oauth_state=([^;]+)/)[1],verifier=cookies[1].match(/m_oauth_verifier=([^;]+)/)[1]
+ const target=new URL(res.value.url),cookies=res.headers['Set-Cookie'];const verifier=cookies[0].match(/m_oauth_verifier=([^;]+)/)[1]
  assert.equal(target.origin,process.env.SUPABASE_URL);assert.equal(target.pathname,'/auth/v1/authorize');assert.equal(target.searchParams.get('provider'),'google')
- assert.equal(target.searchParams.get('redirect_to'),'https://margen.example/api/auth?callback=google');assert.ok(target.searchParams.get('state'))
- assert.equal(target.searchParams.get('code_challenge'),createHash('sha256').update(verifier).digest('base64url'));assert.match(cookies[0],/HttpOnly.*Secure.*SameSite=Lax/);assert.ok(state)
+ assert.equal(target.searchParams.get('redirect_to'),'https://margen.example/api/auth?callback=google')
+ assert.equal(target.searchParams.get('code_challenge'),createHash('sha256').update(verifier).digest('base64url'));assert.match(cookies[0],/HttpOnly.*Secure.*SameSite=Lax/)
 })
 test('Callback OAuth comprueba state, intercambia PKCE y escribe cookies de sesión',async t=>{
  Object.assign(process.env,{APP_URL:'https://margen.example',SUPABASE_URL:'https://database.example',SUPABASE_ANON_KEY:'test'})
  let payload;t.mock.method(globalThis,'fetch',async(u,o)=>{payload=JSON.parse(o.body);return Response.json({access_token:'access',refresh_token:'refresh',expires_in:3600})})
- const req={method:'GET',headers:{cookie:'m_oauth_state=state-ok; m_oauth_verifier=verifier'},query:{callback:'google',code:'oauth-code',state:'state-ok'}},res=response();await auth(req,res)
+ const req={method:'GET',headers:{cookie:'m_oauth_verifier=verifier'},query:{callback:'google',code:'oauth-code'}},res=response();await auth(req,res)
  assert.deepEqual(payload,{auth_code:'oauth-code',code_verifier:'verifier'});assert.match(res.headers['Set-Cookie'][0],/m_access=access.*HttpOnly/);assert.equal(res.location,'/aula.html')
 })
-test('OAuth rechaza callbacks sin el state correcto',async()=>{
- const req={method:'GET',headers:{cookie:'m_oauth_state=expected; m_oauth_verifier=secret'},query:{callback:'google',code:'code',state:'wrong'}},res=response();await auth(req,res);assert.equal(res.code,400)
+test('OAuth rechaza callbacks sin el verifier PKCE protegido',async()=>{
+ const req={method:'GET',headers:{cookie:''},query:{callback:'google',code:'code'}},res=response();await auth(req,res);assert.equal(res.code,400)
 })
 test('Registro de correo y perfil conserva su aislamiento y origen comprobado',async t=>{
  Object.assign(process.env,{APP_URL:'https://margen.example',SUPABASE_URL:'https://database.example',SUPABASE_ANON_KEY:'test',SUPABASE_SERVICE_ROLE_KEY:'server-test'})

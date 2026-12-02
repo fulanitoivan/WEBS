@@ -16,11 +16,11 @@ export default async function handler(req,res){
     const auth=(path,body)=>sb('/auth/v1/'+path,{method:'POST',body},process.env.SUPABASE_ANON_KEY)
     if(req.method==='GET'){
       if(req.query?.callback==='google'){
-        const code=req.query?.code,state=req.query?.state,expected=cookies(req).m_oauth_state,verifier=cookies(req).m_oauth_verifier
-        if(typeof code!=='string'||code.length>2048||!state||state!==expected||!verifier)throw problem(400,'No se pudo validar el retorno de Google. Vuelve a intentarlo.')
+        const code=req.query?.code,verifier=cookies(req).m_oauth_verifier
+        if(typeof code!=='string'||code.length>2048||!verifier)throw problem(400,'No se pudo validar el retorno de Google. Vuelve a intentarlo desde el aula.')
         try{session(res,await auth('token?grant_type=pkce',{auth_code:code,code_verifier:verifier}))}catch(e){throw verifyFailure(e)}
         const flags='; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax'
-        res.setHeader('Set-Cookie',[...res.headers['Set-Cookie'],'m_oauth_state='+flags,'m_oauth_verifier='+flags])
+        res.setHeader('Set-Cookie',[...res.headers['Set-Cookie'],'m_oauth_verifier='+flags])
         return res.redirect(303,'/aula.html')
       }
       const token_hash=req.query?.token_hash,type=req.query?.type
@@ -31,11 +31,11 @@ export default async function handler(req,res){
     const {action,email}=req.body||{}
     if(action==='google'){
       if(!process.env.SUPABASE_URL||!process.env.APP_URL)throw problem(503,'Falta configurar SUPABASE_URL o APP_URL en Vercel.')
-      const state=randomBytes(24).toString('base64url'),verifier=randomBytes(32).toString('base64url')
+      const verifier=randomBytes(32).toString('base64url')
       const challenge=createHash('sha256').update(verifier).digest('base64url')
-      const cookies=['m_oauth_state='+state+'; Max-Age=600; Path=/; HttpOnly; Secure; SameSite=Lax','m_oauth_verifier='+verifier+'; Max-Age=600; Path=/; HttpOnly; Secure; SameSite=Lax']
+      const cookies=['m_oauth_verifier='+verifier+'; Max-Age=600; Path=/; HttpOnly; Secure; SameSite=Lax']
       const target=new URL('/auth/v1/authorize',process.env.SUPABASE_URL)
-      target.searchParams.set('provider','google');target.searchParams.set('state',state);target.searchParams.set('redirect_to',new URL('/api/auth?callback=google',process.env.APP_URL).href)
+      target.searchParams.set('provider','google');target.searchParams.set('redirect_to',new URL('/api/auth?callback=google',process.env.APP_URL).href)
       target.searchParams.set('code_challenge',challenge);target.searchParams.set('code_challenge_method','s256')
       res.setHeader('Set-Cookie',cookies)
       return res.json({url:target.href})
