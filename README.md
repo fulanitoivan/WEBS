@@ -28,3 +28,7 @@ Completa .env.local con credenciales de pruebas. El servidor escucha en http://l
 ## Pruebas y alcance
 
 `npm test` comprueba cookies y registro por código con transporte sustituido, propiedad del perfil, aislamiento, planificador, cuotas con PostgreSQL embebido, moderación, interrupciones, Checkout y sincronización de Stripe. `npm run build` genera la web y las fuentes tipográficas en dist. Las pruebas unitarias no envían correos, no generan gastos y no sustituyen las pruebas externas del paso 6.
+
+## Inicio de sesión con Google
+
+En Google Cloud Console, crea un cliente OAuth para aplicación web. Añade como URI de redirección autorizada `https://<project-ref>.supabase.co/auth/v1/callback`. En Supabase → Authentication → Sign In / Providers → Google, activa el proveedor y copia el Client ID y Client Secret de Google. En Supabase → URL Configuration, pon `https://<dominio-publico>/aula.html` como URL del sitio y autoriza ese dominio. El botón de Margen inicia el OAuth desde el servidor de Supabase y la sesión resultante se guarda en cookies HttpOnly. Para pruebas con personas menores de edad, configura la pantalla OAuth como aplicación de prueba y permite únicamente las cuentas de prueba necesarias. La consola de Google debe quedar a cargo de la persona adulta responsable del proyecto.

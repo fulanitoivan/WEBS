@@ -16,8 +16,8 @@ async function api(path,body,retry=true){
  }
  const out=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(out.error||'No se pudo conectar con el aula.'),{status:r.status});return out
 }
-function login(code=false){
- signed=false;nav.innerHTML='';app.innerHTML=`<section class="card">${mascot('bienvenida')}<h1>Tu aula de estudio</h1><p>${code?'Introduce el código que hemos enviado a '+e(email)+'.':'Entra con tu correo. Si es tu primera vez, crearemos tu cuenta.'}</p><form id="auth">${code?field('Código de acceso','code','','text','required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}"'):field('Correo electrónico','email',email,'email','required autocomplete="email"')}<button>${code?'Entrar':'Recibir código'}</button> ${code?btn('restart','Cambiar correo o reenviar','chip'):''}</form><p><small>El código también sirve para recuperar el acceso a tu cuenta.</small></p></section>`
+function login(){
+ signed=false;nav.innerHTML='';app.innerHTML=`<section class="card">${mascot('bienvenida')}<h1>Tu aula de estudio</h1><p>Inicia sesión con una cuenta de Google.</p><button type="button" data-action="google">Continuar con Google</button><p><small>Usa una cuenta que puedas utilizar para tus estudios.</small></p></section>`
 }
 function prefs(){
  const p=draft
@@ -66,7 +66,7 @@ async function busy(el,fn){
  try{await fn();if(status.textContent==='Un momento…')status.textContent=''}catch(err){status.textContent=err.message}finally{el.disabled=false}
 }
 app.addEventListener('submit',ev=>{ev.preventDefault();const f=ev.target,v=Object.fromEntries(new FormData(f));busy(ev.submitter,async()=>{
- if(f.id==='auth'){if(v.email){email=v.email;await api('auth',{action:'send',email});login(true)}else{await api('auth',{action:'verify',email,code:v.code});await route()}}
+
  if(f.id==='prefs'){collect();if(step<3){step++;prefs()}else{await api('study',{action:'profile',data:draft});await home()}}
  if(f.dataset.task){await api('study',{action:'task',id:Number(f.dataset.task),day:v.day});await route()}
  if(f.id==='chat'){const text=v.text.trim()||(mode==='chat'?'':actions[mode]);if(!text)throw new Error('Escribe una pregunta para continuar.');const n=ticket;const out=await api('chat',{action:mode,subject,text});if(n!==ticket)return;const h=document.querySelector('#history');h.querySelector('.card')?.remove();h.insertAdjacentHTML('beforeend','<article><strong>Tú</strong>'+rich(text)+'</article><article><strong>Tutor · IA</strong>'+rich(out.answer)+'</article>');f.reset();status.textContent='Respuesta guardada.'}
@@ -76,6 +76,7 @@ app.addEventListener('click',ev=>{const el=ev.target.closest('button');if(!el)re
  if(!el.dataset.action&&!el.dataset.toggle)return
  busy(el,async()=>{const a=el.dataset.action
  if(a==='older'){const n=ticket;const older=await api('chat?subject='+encodeURIComponent(subject)+'&before='+oldest);if(n!==ticket)return;oldest=older.messages[0]?.id;document.querySelector('#history').insertAdjacentHTML('afterbegin',older.messages.map(m=>'<article><strong>'+(m.role==='user'?'Tú':'Tutor · IA')+'</strong>'+rich(m.content)+'</article>').join(''));if(older.messages.length<80)el.remove()}
+ if(a==='google'){const r=await api('auth',{action:'google'});location.assign(r.url)}
  if(a==='restart')login();if(a==='retry')await route();if(a==='back'){collect();step--;prefs()}
  if(a==='plan'){await api('study',{action:'plan'});await route();if(!state.tasks.length)status.textContent='Revisa la fecha del examen para planificar nuevas sesiones.'}
  if(el.dataset.toggle){const t=state.tasks.find(t=>t.id===Number(el.dataset.toggle));await api('study',{action:'task',id:t.id,done:!t.done});await route()}
@@ -85,9 +86,11 @@ app.addEventListener('click',ev=>{const el=ev.target.closest('button');if(!el)re
 async function finishEmailLink(){
  const query=new URLSearchParams(location.search),hash=new URLSearchParams(location.hash.slice(1));
  const error=query.get('error_description')||hash.get('error_description');
+ const accessToken=hash.get('access_token'),refreshToken=hash.get('refresh_token');
+ if(accessToken&&refreshToken){status.textContent='Completando el acceso…';try{await api('auth',{action:'session',access_token:accessToken,refresh_token:refreshToken});history.replaceState(null,'','/aula.html');await route()}catch{history.replaceState(null,'','/aula.html');login();status.textContent='No se pudo completar el acceso con Google. Vuelve a intentarlo.'}return}
  const tokenHash=query.get('token_hash'),type=query.get('type');
  if(error){history.replaceState(null,'',location.pathname);login();status.textContent='El enlace no se pudo validar. Vuelve a pedir un correo desde el aula.';return}
  if(tokenHash&&type){status.textContent='Validando tu enlace…';try{await fetch('/api/auth?token_hash='+encodeURIComponent(tokenHash)+'&type='+encodeURIComponent(type),{redirect:'manual'});history.replaceState(null,'','/aula.html');await route()}catch{login();status.textContent='No se pudo validar el enlace. Pide uno nuevo desde el aula.'}return}
- if(hash.has('access_token')){login();status.textContent='Supabase devolvió la sesión en la dirección del navegador. Solicita un enlace de acceso nuevo.'}
+ if(hash.has('access_token')&&hash.has('refresh_token')){login();status.textContent='El acceso ha vuelto sin completarse. Comprueba que Google esté habilitado en Supabase y vuelve a intentarlo.'}
 }
 addEventListener('hashchange',route);if(location.search||location.hash)finishEmailLink();else route()
