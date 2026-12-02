@@ -82,4 +82,12 @@ app.addEventListener('click',ev=>{const el=ev.target.closest('button');if(!el)re
  if(a==='checkout'||a==='portal'){const b=await api('billing',{action:a});location.assign(b.url)}
  if(a==='logout'||a==='delete'){if(a==='delete'&&!confirm('¿Eliminar definitivamente tu cuenta, historial y plan de estudio y cancelar tu suscripción?'))return;await api('auth',{action:a});location.assign('/')}
  })})
-addEventListener('hashchange',route);route()
+async function finishEmailLink(){
+ const query=new URLSearchParams(location.search),hash=new URLSearchParams(location.hash.slice(1));
+ const error=query.get('error_description')||hash.get('error_description');
+ const tokenHash=query.get('token_hash'),type=query.get('type');
+ if(error){history.replaceState(null,'',location.pathname);login();status.textContent='El enlace no se pudo validar. Vuelve a pedir un correo desde el aula.';return}
+ if(tokenHash&&type){status.textContent='Validando tu enlace…';try{await fetch('/api/auth?token_hash='+encodeURIComponent(tokenHash)+'&type='+encodeURIComponent(type),{redirect:'manual'});history.replaceState(null,'','/aula.html');await route()}catch{login();status.textContent='No se pudo validar el enlace. Pide uno nuevo desde el aula.'}return}
+ if(hash.has('access_token')){login();status.textContent='Supabase devolvió la sesión en la dirección del navegador. Solicita un enlace de acceso nuevo.'}
+}
+addEventListener('hashchange',route);if(location.search||location.hash)finishEmailLink();else route()

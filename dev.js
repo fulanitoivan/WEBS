@@ -20,7 +20,7 @@ http.createServer(async(req,res)=>{
  if(u.pathname==='/api/webhook'){const r=await webhook.fetch(new Request(u,{method:req.method,headers:req.headers,body:req.method==='POST'?raw:undefined}));res.writeHead(r.status).end();return}
  const handler=handlers[u.pathname];if(!handler){res.writeHead(404).end();return}
  req.query=Object.fromEntries(u.searchParams);req.body=raw.length?JSON.parse(raw):{}
- res.status=code=>{res.statusCode=code;return res};res.json=data=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data))}
+ res.status=code=>{res.statusCode=code;return res};res.json=data=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data))};res.redirect=(code,path)=>{res.writeHead(code,{Location:path});res.end()}
  await handler(req,res);return
  }
  const file=resolve(root,'.'+decodeURIComponent(u.pathname==='/'?'/index.html':u.pathname))
