@@ -85,11 +85,17 @@ app.addEventListener('click',ev=>{const el=ev.target.closest('button');if(!el)re
  })})
 async function finishEmailLink(){
  const query=new URLSearchParams(location.search),hash=new URLSearchParams(location.hash.slice(1));
+ if(hash.has('access_token')||hash.has('refresh_token')||hash.has('provider_token')){
+   history.replaceState(null,'',location.pathname)
+   login()
+   status.textContent='Pulsa Continuar con Google para abrir una sesión nueva.'
+   return
+ }
  const error=query.get('error_description')||hash.get('error_description');
 
  const tokenHash=query.get('token_hash'),type=query.get('type');
  if(error){history.replaceState(null,'',location.pathname);login();status.textContent='El enlace no se pudo validar. Vuelve a pedir un correo desde el aula.';return}
  if(tokenHash&&type){status.textContent='Validando tu enlace…';try{const r=await fetch('/api/auth?token_hash='+encodeURIComponent(tokenHash)+'&type='+encodeURIComponent(type),{redirect:'manual'});if(!r.ok)throw new Error();location.replace('/aula.html')}catch{login();status.textContent='No se pudo validar el enlace. Pide uno nuevo desde el aula.'}return}
-
+ await route()
 }
 addEventListener('hashchange',route);if(location.search||location.hash)finishEmailLink();else route()
